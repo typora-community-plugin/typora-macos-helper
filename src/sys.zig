@@ -228,13 +228,38 @@ pub fn copyTree(alloc: std.mem.Allocator, src: []const u8, dest: []const u8) !vo
     }
 }
 
+/// `deleteFileAbsolute`/`deleteDirAbsolute`/`renameAbsolute` assert that the
+/// path is absolute. The helper only passes absolute paths, but tests and
+/// future callers may pass relative ones, so pick the matching API.
+fn deleteFileAt(path: []const u8) !void {
+    if (std.fs.path.isAbsolute(path)) {
+        return std.Io.Dir.deleteFileAbsolute(g_io, path);
+    }
+    return cwd().deleteFile(g_io, path);
+}
+
+fn deleteDirAt(path: []const u8) !void {
+    if (std.fs.path.isAbsolute(path)) {
+        return std.Io.Dir.deleteDirAbsolute(g_io, path);
+    }
+    return cwd().deleteDir(g_io, path);
+}
+
+fn renameAt(src: []const u8, dest: []const u8) !void {
+    if (std.fs.path.isAbsolute(src) and std.fs.path.isAbsolute(dest)) {
+        return std.Io.Dir.renameAbsolute(src, dest, g_io);
+    }
+    const dir = cwd();
+    return std.Io.Dir.rename(dir, src, dir, dest, g_io);
+}
+
 /// `rm -rf` for directories, `unlink` for everything else.
 pub fn removeTree(alloc: std.mem.Allocator, path: []const u8) !void {
     const info = try stat(path);
     if (!info.exists) return;
 
     if (!info.is_dir) {
-        std.Io.Dir.deleteFileAbsolute(g_io, path) catch |err| switch (err) {
+        deleteFileAt(path) catch |err| switch (err) {
             error.FileNotFound => {},
             else => return err,
         };
@@ -250,7 +275,7 @@ pub fn removeTree(alloc: std.mem.Allocator, path: []const u8) !void {
         try removeTree(alloc, child);
     }
 
-    std.Io.Dir.deleteDirAbsolute(g_io, path) catch |err| switch (err) {
+    deleteDirAt(path) catch |err| switch (err) {
         error.FileNotFound => {},
         else => return err,
     };
@@ -258,7 +283,7 @@ pub fn removeTree(alloc: std.mem.Allocator, path: []const u8) !void {
 
 /// `mv -f`, falling back to copy + delete across filesystems.
 pub fn movePath(alloc: std.mem.Allocator, src: []const u8, dest: []const u8) !void {
-    std.Io.Dir.renameAbsolute(src, dest, g_io) catch |err| switch (err) {
+    renameAt(src, dest) catch |err| switch (err) {
         error.CrossDevice => {
             try copyTree(alloc, src, dest);
             try removeTree(alloc, src);
