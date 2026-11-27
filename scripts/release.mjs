@@ -69,7 +69,13 @@ function tarHeader(name, size, mode) {
 function tarGz(name, content, mode = 0o755) {
   const padding = Buffer.alloc((512 - (content.length % 512)) % 512)
   const tar = Buffer.concat([tarHeader(name, content.length, mode), content, padding, Buffer.alloc(1024)])
-  return zlib.gzipSync(tar, { level: 9 })
+  const archive = zlib.gzipSync(tar, { level: 9 })
+
+  // zlib stamps a platform-specific OS byte (0x0a on Windows, 0x03 on Unix),
+  // which would make the sha256 depend on the build host. 0xff means "unknown".
+  archive[9] = 0xff
+
+  return archive
 }
 
 function sha256(buffer) {
