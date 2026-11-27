@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+
+env:
+  ZIG_VERSION: 0.16.0
+
+jobs:
+  test:
+    # Real macOS: POSIX sockets, ad-hoc signing and the Mach-O artifact.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Zig
+        run: |
+          curl -fsSL -o zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-aarch64-macos-${ZIG_VERSION}.tar.xz"
+          tar -xf zig.tar.xz
+          echo "$PWD/zig-aarch64-macos-${ZIG_VERSION}" >> "$GITHUB_PATH"
+
+      - name: Unit tests
+        run: zig build test
+
+      - name: Build
+        run: zig build -Drelease=true
+
+      - name: Report size and signature
+        run: |
+          ls -lh zig-out/bin/typora-helper
+          codesign -dv --verbose=2 zig-out/bin/typora-helper 2>&1 | sed -n '1,6p'
+
+      - name: Smoke test
+        run: node scripts/smoke.mjs ./zig-out/bin/typora-helper
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Zig
+        run: |
+          curl -fsSL -o zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
+          tar -xf zig.tar.xz
+          echo "$PWD/zig-x86_64-linux-${ZIG_VERSION}" >> "$GITHUB_PATH"
+
+      - name: Resolve version
+        id: meta
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build archives
+        run: node scripts/release.mjs --version "${{ steps.meta.outputs.version }}"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "typora-helper ${{ steps.meta.outputs.version }}" \
+            --notes "Homebrew: \`brew install typora-community-plugin/tap/typora-helper\`" \
+            "dist/v${{ steps.meta.outputs.version }}/*.tar.gz" \
+            "dist/v${{ steps.meta.outputs.version }}/SHA256SUMS"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: helper-formula
+          path: dist/v${{ steps.meta.outputs.version }}/typora-helper.rb
+
+  tap:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: helper-formula
+          path: formula
+
+      - name: Update the tap
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          VERSION: ${{ needs.release.outputs.version }}
+        if: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+        run: |
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/typora-community-plugin/homebrew-tap.git" tap
+          mkdir -p tap/Formula
+          cp formula/typora-helper.rb tap/Formula/typora-helper.rb
+
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/typora-helper.rb
+          git diff --cached --quiet && echo "formula unchanged" && exit 0
+          git commit -m "typora-helper ${VERSION}"
+          git push
