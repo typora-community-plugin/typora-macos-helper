@@ -1,12 +1,11 @@
 class TyporaHelper < Formula
   desc "Local filesystem helper for typora-community-plugin (macOS)"
   homepage "https://github.com/typora-community-plugin/typora-macos-helper"
-  version "{{VERSION}}"
   license "MIT"
 
   # A single source URL cannot differ per architecture, and `url`/`sha256` are
   # not allowed inside `on_arm`/`on_intel` (brew audit rejects it), so pick the
-  # slice at formula load time.
+  # slice at formula load time. The version is scanned from the URL.
   if Hardware::CPU.arm?
     url "https://github.com/typora-community-plugin/typora-macos-helper/releases/download/v{{VERSION}}/typora-helper-{{VERSION}}-darwin-arm64.tar.gz"
     sha256 "{{SHA256_ARM64}}"
