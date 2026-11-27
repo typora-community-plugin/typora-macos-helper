@@ -1,5 +1,7 @@
 # typora-helper (macOS)
 
+English | [简体中文](./README.zh-CN.md)
+
 A tiny local HTTP server that performs filesystem operations for
 `typora-community-plugin` on macOS.
 
@@ -70,19 +72,22 @@ then checks `/v1/health` before using it.
 
 ### Ops
 
-| Op | Args | Notes |
-| --- | --- | --- |
-| `ping` | — | Used as a heartbeat. |
-| `stat` | `path` | `exists`, `isDir`, `isFile`, `size`, `mtimeMs`. |
-| `list` | `path` | Sorted names, no `.`/`..`. |
-| `listDirs` | `path` | Directories only. |
-| `mkdir` | `path` | `mkdir -p`. |
-| `copy` | `src`, `dest` | Files and directory trees (`cp -r`). |
-| `move` | `src`, `dest` | `rename`, falls back to copy + delete across filesystems. |
-| `remove` | `path` | `rm -rf`. |
-| `writeText` | `path`, `text` | Truncates. |
-| `appendText` | `path`, `text` | Appends. |
-| `shutdown` | — | Replies, then exits. |
+| Op | Args | Returns | Notes |
+| --- | --- | --- | --- |
+| `ping` | — | `{ts}` | Used as a heartbeat. |
+| `stat` | `path` | `{exists, isDir, isFile, size, mtimeMs}` | Also on a missing path, with `exists: false`. |
+| `list` | `path` | `{names: string[]}` | Sorted names, no `.`/`..`. |
+| `listDirs` | `path` | `{names: string[]}` | Directories only. |
+| `mkdir` | `path` | — | `mkdir -p`. |
+| `copy` | `src`, `dest` | — | Files and directory trees (`cp -r`). |
+| `move` | `src`, `dest` | — | `rename`, falls back to copy + delete across filesystems. |
+| `remove` | `path` | — | `rm -rf`. |
+| `writeText` | `path`, `text` | — | Truncates. |
+| `appendText` | `path`, `text` | — | Appends. |
+| `shutdown` | — | — | Replies, then exits. |
+
+`Returns` is the `data` payload; `—` means `{}`. Every response is wrapped in
+the envelope above, so a failure carries no `data` at all.
 
 Reading files stays on Typora's `path.readText` bridge: it is already fast,
 synchronous and dialog-free, so there is no reason to copy file contents through
